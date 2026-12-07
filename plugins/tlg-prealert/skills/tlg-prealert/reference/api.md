@@ -39,7 +39,7 @@ python3 $H attachments /tmp/tlg/attachments_key.json listAttachments '{"messageI
 
 `messageId` is the Gmail message id from the Gmail connector (air@ mailbox). Files go to `email_attachments_for_claude/<subject without Fwd:/Re:>`. A file already there is not saved again.
 
-Cleanup: the API trashes attachments saved more than 7 days ago once a day (~3 AM Chicago, Apps Script trigger). Nothing to do in the plugin, and the helper refuses `cleanupAttachments`. Manual call (admin only): `{"action": "cleanupAttachments", "days": 1, "dryRun": true}` (`days` default 7, `0` = all; `dryRun` lists without trashing). It only touches `email_attachments_for_claude`; trashed files can be restored for 30 days.
+Cleanup: once a day (~3 AM Chicago, Apps Script trigger) the API trashes attachments saved more than `keepDays` days ago (`SETTINGS.keepDays` in the script, default 1). Nothing to do in the plugin, and the helper refuses `cleanupAttachments`. Manual call (admin only): `{"action": "cleanupAttachments", "days": N, "dryRun": true}` (`days` optional, default `keepDays`, `0` = all; `dryRun` lists without trashing). It only touches `email_attachments_for_claude`; trashed files can be restored for 30 days.
 
 ## Errors
 

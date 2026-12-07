@@ -62,7 +62,7 @@ const SETTINGS = {
   // Default parent for saved attachments (folder name in My Drive, or a shared folder's ID).
   attachmentsFolder: '1tRwh12d_Z0ouV8nNH_Ebhxsno7CCm5D6', // email_attachments_for_claude (shared, owner air@)
   // Cleanup keeps files saved in the last keepDays days (the API's "days" overrides it per call).
-  keepDays: 7,
+  keepDays: 1,
 };
 const KEY_FILE = 'gmail_attachments_api_key (do not share)';
 
