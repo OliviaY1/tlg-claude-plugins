@@ -4,7 +4,10 @@
  *
  * Claude's Gmail connector can read emails but cannot download attachments. This small,
  * private web API lists an email's attachments and saves them straight into Drive, so the
- * files never pass through Claude. It has no schedule and only reads mail.
+ * files never pass through Claude. It only reads mail. A daily trigger trashes old attachments.
+ *
+ * Saving, deleting and cleanup only work inside SETTINGS.attachmentsFolder and its subfolders;
+ * a "folder" anywhere else is an error.
  *
  * Every call is a POST with JSON and must carry the secret key.
  * "folder" is optional everywhere. It is a path of folder names from My Drive
@@ -25,6 +28,12 @@
  *     -> {"folder": {"name", "id", "url"}, "files": [{"name", "status": "deleted" | "not there"}]}
  *     Moves this email's saved attachments (the named ones, or all) from the folder to the
  *     Drive trash, where they can be restored for 30 days. Other files are never touched.
+ *   {"key": "...", "action": "cleanupAttachments", "days": optional, "dryRun": optional}
+ *     -> {"days", "cutoff", "dryRun", "trashed": ["subfolder/file name", ...]}
+ *     Trashes every file in the attachments folder (all levels) saved more than "days" days ago
+ *     (default SETTINGS.keepDays; 0 = everything), then subfolders left empty. The attachments
+ *     folder itself stays. With "dryRun": true it only lists what it would trash.
+ *     The daily trigger runs this with the default.
  *
  * Sharing: the script runs as the deploying account, so it reads that account's Gmail and every
  * file it saves is owned by that account, whoever called it. Put the shared folder's ID in
@@ -40,6 +49,8 @@
  *      Deploy. Copy the Web app URL (it ends in /exec) into SETTINGS.webAppUrl, Save, and
  *      run `setup` again. Google only tells the script its /dev test link, which Claude
  *      cannot call, so the link has to be pasted in once.
+ *   4. Choose `installCleanupTrigger` in the function menu and click Run (once). Cleanup then
+ *      runs every day around 3 AM (script time zone).
  *   After changing the code: Deploy > Manage deployments > edit > Version "New version".
  */
 
@@ -50,6 +61,8 @@ const SETTINGS = {
   assetsFolder: '1niXn7QSz51h_KNWvQAAazY1KZU7kApGe', // assests_for_googlesheet_automation (owner air@)
   // Default parent for saved attachments (folder name in My Drive, or a shared folder's ID).
   attachmentsFolder: '1tRwh12d_Z0ouV8nNH_Ebhxsno7CCm5D6', // email_attachments_for_claude (shared, owner air@)
+  // Cleanup keeps files saved in the last keepDays days (the API's "days" overrides it per call).
+  keepDays: 7,
 };
 const KEY_FILE = 'gmail_attachments_api_key (do not share)';
 
@@ -80,6 +93,7 @@ function doPost(e) {
     if (!req.key || req.key !== PropertiesService.getScriptProperties().getProperty('KEY')) {
       return out({ ok: false, error: 'Bad key.' });
     }
+    if (req.action === 'cleanupAttachments') return out({ ok: true, ...cleanupAttachments(req.days, req.dryRun) });
     if (!req.messageId) throw new Error('Request needs "messageId".');
     const msg = GmailApp.getMessageById(req.messageId);
 
@@ -107,9 +121,8 @@ function listAttachments(msg) {
 function saveAttachments(msg, names, folderPath) {
   const folder = targetFolder(msg, folderPath);
   const files = pickAttachments(msg, names).map(blob => {
-    const existing = folder.getFilesByName(blob.getName());
-    const found = existing.hasNext();
-    const file = found ? existing.next() : folder.createFile(blob.copyBlob());
+    const found = live(folder.getFilesByName(blob.getName()))[0];
+    const file = found || folder.createFile(blob.copyBlob());
     return { name: file.getName(), id: file.getId(), url: file.getUrl(), status: found ? 'already there' : 'saved' };
   });
   return { folder: folderInfo(folder), files: files };
@@ -118,12 +131,48 @@ function saveAttachments(msg, names, folderPath) {
 function deleteAttachments(msg, names, folderPath) {
   const folder = targetFolder(msg, folderPath);
   const files = pickAttachments(msg, names).map(blob => {
-    const existing = folder.getFilesByName(blob.getName());
-    let deleted = false;
-    while (existing.hasNext()) { existing.next().setTrashed(true); deleted = true; }
-    return { name: blob.getName(), status: deleted ? 'deleted' : 'not there' };
+    const existing = live(folder.getFilesByName(blob.getName()));
+    existing.forEach(f => f.setTrashed(true));
+    return { name: blob.getName(), status: existing.length ? 'deleted' : 'not there' };
   });
   return { folder: folderInfo(folder), files: files };
+}
+
+function cleanupAttachments(days, dryRun) {
+  days = days === undefined || days === null || days === '' ? SETTINGS.keepDays : Number(days);
+  if (!(days >= 0)) throw new Error('"days" must be a number, 0 or more.');
+  const cutoff = Date.now() - days * 24 * 3600 * 1000;
+  const trashed = [];
+  // Returns how many items stay in the folder.
+  const clean = (folder, path) => {
+    let kept = 0;
+    live(folder.getFiles()).forEach(f => {
+      if (f.getDateCreated().getTime() >= cutoff) { kept++; return; }
+      if (!dryRun) f.setTrashed(true);
+      trashed.push(path + f.getName());
+    });
+    live(folder.getFolders()).forEach(sub => {
+      const subPath = path + sub.getName() + '/';
+      if (clean(sub, subPath) || sub.getDateCreated().getTime() >= cutoff) { kept++; return; }
+      if (!dryRun) sub.setTrashed(true);
+      trashed.push(subPath);
+    });
+    return kept;
+  };
+  clean(attachmentsRoot(), '');
+  return { days: days, cutoff: new Date(cutoff).toISOString(), dryRun: !!dryRun, trashed: trashed };
+}
+
+// Time trigger handler: cleanup with the default days.
+function dailyCleanup() {
+  console.log(JSON.stringify(cleanupAttachments()));
+}
+
+function installCleanupTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'dailyCleanup')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('dailyCleanup').timeBased().everyDays(1).atHour(3).create();
 }
 
 // ---------- helpers ----------
@@ -159,11 +208,38 @@ function emailFolderName(msg) {
 }
 
 function targetFolder(msg, folderPath) {
-  return openPath(folderPath || SETTINGS.attachmentsFolder + '/' + emailFolderName(msg));
+  return openPath(folderPath || SETTINGS.attachmentsFolder + '/' + emailFolderName(msg), attachmentsRoot().getId());
+}
+
+function attachmentsRoot() {
+  return openPath(SETTINGS.attachmentsFolder);
+}
+
+// Throws unless folder is the folder rootId or inside it (checked by IDs, up the parents).
+function assertInside(folder, rootId) {
+  const seen = {};
+  const queue = [folder];
+  while (queue.length) {
+    const f = queue.shift();
+    if (f.getId() === rootId) return;
+    if (seen[f.getId()]) continue;
+    seen[f.getId()] = true;
+    const parents = f.getParents();
+    while (parents.hasNext()) queue.push(parents.next());
+  }
+  throw new Error('Folder "' + folder.getName() + '" is outside the attachments folder.');
+}
+
+// Items from a Drive iterator, without trashed ones (getFilesByName also returns trashed files).
+function live(it) {
+  const out = [];
+  while (it.hasNext()) { const x = it.next(); if (!x.isTrashed()) out.push(x); }
+  return out;
 }
 
 // "a/b/c" from My Drive, or "<folder ID or link>/b/c". Creates missing folders.
-function openPath(path) {
+// With rootId, the result must be inside that folder; nothing is created outside it.
+function openPath(path, rootId) {
   // A pasted link becomes its ID: ".../drive/folders/<ID>?usp=sharing" -> "<ID>".
   const parts = String(path).replace(/^.*\/folders\/([-\w]+)[^\/]*/, '$1')
     .split('/').map(p => p.trim()).filter(p => p);
@@ -172,9 +248,11 @@ function openPath(path) {
     try { folder = DriveApp.getFolderById(parts[0]); parts.shift(); } catch (e) { /* a long folder name, not an ID */ }
   }
   parts.forEach(name => {
-    const it = folder.getFoldersByName(name);
-    folder = it.hasNext() ? it.next() : folder.createFolder(name);
+    const found = live(folder.getFoldersByName(name))[0];
+    if (!found && rootId) assertInside(folder, rootId);
+    folder = found || folder.createFolder(name);
   });
+  if (rootId) assertInside(folder, rootId);
   return folder;
 }
 
