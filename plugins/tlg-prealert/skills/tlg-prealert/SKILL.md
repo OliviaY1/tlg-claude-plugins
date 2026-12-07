@@ -17,9 +17,9 @@ All replies to the user are in Simplified Chinese. Keep MAWB numbers, sheet head
 | Check | "check prealert emails only", "只查预报邮件", "只查/检查预报" | No sheet writes. Saves and reads the attachments of every original pre-alert email in the window, to check them. |
 | Entry | "录入", "把预报录到 <tab>", "add pre-alerts to the sheet" | Saves attachments; after the user approves the list, appends rows and makes the changes to existing rows. |
 | One-shot | "one-shot", "一次性", "一次性跑完" | Same as Entry, without stopping for approval. Only uncertain items are asked. |
-| Loop | `/tlg-prealert:prealert-loop` (add `微信` for WeChat mode) | One round of One-shot on emails not processed yet. See Loop mode. |
+| Loop | `/tlg-prealert:prealert-loop` (add `远程` for Remote mode) | One round of One-shot on emails not processed yet. See Loop mode. |
 
-| Sheet request | "查 695-60488912", "HZC 有几票", "357行 件数 140", "删 358行", "加一行 ..." | One request on the tab, no email reading. Same rules as wechat-confirm Requests (`../wechat-confirm/SKILL.md`), answered in the conversation. |
+| Sheet request | "查 695-60488912", "HZC 有几票", "357行 件数 140", "删 358行", "加一行 ..." | One request on the tab, no email reading. Same rules as remote-confirm Requests (`../remote-confirm/SKILL.md`), answered in the conversation. |
 
 If the request is ambiguous, use Check mode.
 
@@ -112,7 +112,7 @@ Report with `reference/report-zh.md` (check sections only). End with the entry c
 5. **Must-have check.** Every new row needs all of: `Data`, `MAWB`, `客人(client)`, `Location`, `实重Weight (KG)`, `Cargo notes` (with the ETA), `PCs` (other tabs: the matching headers in `reference/columns.md`). If any is missing or you are not sure of it, ask the user before writing that row (❓ in the report: MAWB, field, values found, which email). Not sure means: sources disagree, a follow-up changed it without a clear final value, a keyword (SHORT, PART B, 短件, 多件, 拦截 ...) leaves the count or weight unclear, or the client name is not certain. Step 5 has already checked the attachments. Ask in both Entry and One-shot mode.
 6. `getHeaders` for the tab. Map each field to the tab's actual header text (headers differ between tabs). Send all rows that passed the must-have check in one `appendRows` call. Rows waiting on ❓ answers go in a second `appendRows` call after the user answers.
 7. Step 4 actions: one `updateCells` call for all edits; `deleteRows` one row per call, bottom row first. A result `skipped` with `current` means the cell changed since it was read: don't retry, ask (❓ with the current value). Run deletes after the appends and edits, since they shift the rows below.
-8. Loop WeChat mode: `S log` every write (see wechat-confirm).
+8. Loop Remote mode: `S log` every write (see remote-confirm).
 9. Report: added rows (row number), changed and deleted rows (old → new), ❓ questions, other values found but not written, skipped (reason), ⚠️.
 
 ## Hard rules
@@ -126,17 +126,17 @@ Report with `reference/report-zh.md` (check sections only). End with the entry c
 
 ## Loop mode
 
-`/tlg-prealert:prealert-loop` runs one round and stops. How often it runs is set outside the skill (e.g. `/loop 30m /tlg-prealert:prealert-loop 微信`). `S` = `python3 <skills folder>/wechat-confirm/scripts/wechat_state.py`.
+`/tlg-prealert:prealert-loop` runs one round and stops. How often it runs is set outside the skill (e.g. `/loop 30m /tlg-prealert:prealert-loop 远程`). `S` = `python3 <skills folder>/remote-confirm/scripts/state.py`.
 
 Two ways to ask:
 - **Terminal (default)**: every question (❓ shipments, questions about the run) is asked in the conversation, as in One-shot. Works in the web app too.
-- **WeChat** (argument `微信`, or the user says "微信全程操作模式"): never stop to ask in the conversation. ❓ shipments and questions about the run go to WeChat through the wechat-confirm skill; while one waits for a reply, skip that part and finish the rest. If the wechat tools are missing, stop and say so; don't fall back to Terminal.
+- **Remote** (argument `远程`): never stop to ask in the conversation. ❓ shipments and questions about the run go out through the remote-confirm skill, the way the workspace's messaging guide says; while one waits for a reply, skip that part and finish the rest. If the guide or its tools are missing, stop and say so; don't fall back to Terminal.
 
 Steps:
 1. Tab = `loopTab` in `config.json`. Don't ask.
-2. WeChat: run the wechat-confirm Execute step for `confirmed` / `corrected` items not done yet, including run items (below). WeChat requests themselves are handled when they arrive, not here.
-3. Window: `S last-run` gives `hours` since the last run (rounded up, plus 1). Search `newer_than:<hours>h` as in `reference/gmail-search.md`, then keep the message ids `S unseen` returns. These messages are the window. None → stop: no report, no WeChat message. No last run yet → First run (below).
-4. Steps 1-6 as One-shot, on those messages: certain rows and Step 4 actions are written now. Terminal: ask ❓ in the conversation. WeChat: hand ❓ items, the changes made and ⚠️ notices to the wechat-confirm Send step; a ❓ item is written only after a reply.
+2. Remote: run the remote-confirm Execute step for `confirmed` / `corrected` items not done yet, including run items (below). Remote requests themselves are handled when they arrive, not here.
+3. Window: `S last-run` gives `hours` since the last run (rounded up, plus 1). Search `newer_than:<hours>h` as in `reference/gmail-search.md`, then keep the message ids `S unseen` returns. These messages are the window. None → stop: no report, no message. No last run yet → First run (below).
+4. Steps 1-6 as One-shot, on those messages: certain rows and Step 4 actions are written now. Terminal: ask ❓ in the conversation. Remote: hand ❓ items, the changes made and ⚠️ notices to the remote-confirm Send step; a ❓ item is written only after a reply.
 5. After the rows are written: `S seen <every message id from step 3>`, then `S last-run --set`. Short report (`reference/report-zh.md`).
 
 ### First run
@@ -145,4 +145,4 @@ Steps:
 2. Find that first email in Gmail. Count the pre-alert related messages received after it (`reference/gmail-search.md`) and note the range (`MM/DD HH:MM` to now).
 3. Ask once: `表格最后一行是 <MAWB>（<Data>），我假定它之前的预报都录过了。从 <start> 到现在共有 <n> 封预报相关邮件（<k> 票），要一次性 one-shot 录入吗？`
    - Terminal: ask in the conversation. Yes → run steps 4-5 on that range. No → `S last-run --set`; start from now.
-   - WeChat: `S last-run --set` now (later rounds go on from now), and send the question as a run item: `S add '[{"mawb": "run:backfill", "content": "<the question>", "row": {"action": "backfill", "from": <epoch of start>, "to": <now>}}]'`. When someone replies 确认, wechat-confirm runs One-shot on that range right away (messages `S unseen` returns), then `S set <id> done`. Step 2 of a round also picks up a `confirmed` run item that was not done yet.
+   - Remote: `S last-run --set` now (later rounds go on from now), and send the question as a run item: `S add '[{"mawb": "run:backfill", "content": "<the question>", "row": {"action": "backfill", "from": <epoch of start>, "to": <now>}}]'`. When someone replies 确认, remote-confirm runs One-shot on that range right away (messages `S unseen` returns), then `S set <id> done`. Step 2 of a round also picks up a `confirmed` run item that was not done yet.

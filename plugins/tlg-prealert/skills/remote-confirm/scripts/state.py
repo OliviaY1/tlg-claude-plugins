@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Local state for WeChat confirmations: pending items, processed Gmail ids, last run.
+"""Local state for remote confirmations: pending items, processed Gmail ids, last run.
+How messages are sent and to whom is not here: see the messaging guide (config "messaging").
 
 Usage:
-  python3 wechat_state.py init                      # create files, print the state dir
-  python3 wechat_state.py recipients                # print recipients.json
-  python3 wechat_state.py unseen ID [ID ...]        # print the ids not processed yet
-  python3 wechat_state.py seen ID [ID ...]          # mark Gmail message ids processed
-  python3 wechat_state.py last-run [--set]          # last loop run (epoch) and hours since it, rounded up + 1; --set = now
-  python3 wechat_state.py add '<json list>'         # add or update items, see below
-  python3 wechat_state.py list [STATUS]             # items, optionally only one status
-  python3 wechat_state.py set ID STATUS [--by NAME] [--value '<json>']
-  python3 wechat_state.py sent ID [ID ...] [--reminder]
-  python3 wechat_state.py due                       # pending items last sent 24h+ ago
-  python3 wechat_state.py log '<json>'              # record a sheet change, print its change id
-  python3 wechat_state.py changes [ID]              # last 20 changes, or one
-  python3 wechat_state.py budget NAME               # messages that may still be sent to NAME now
-  python3 wechat_state.py msg NAME [N]              # record N (default 1) messages sent to NAME
+  python3 state.py init                      # create files, print the state dir and the messaging guide path
+  python3 state.py unseen ID [ID ...]        # print the ids not processed yet
+  python3 state.py seen ID [ID ...]          # mark Gmail message ids processed
+  python3 state.py last-run [--set]          # last loop run (epoch) and hours since it, rounded up + 1; --set = now
+  python3 state.py add '<json list>'         # add or update items, see below
+  python3 state.py list [STATUS]             # items, optionally only one status
+  python3 state.py set ID STATUS [--by NAME] [--value '<json>']
+  python3 state.py sent ID [ID ...] [--reminder]
+  python3 state.py due                       # pending items last sent 24h+ ago
+  python3 state.py log '<json>'              # record a sheet change, print its change id
+  python3 state.py changes [ID]              # last 20 changes, or one
 
 add: each item is {"kind", "mawb", "content", "row", "fields"}. kind: "row" (new MAWB, the
 default), "edit" (change cells), "delete" (delete a row), "run" (mawb starts with "run:").
@@ -28,7 +26,7 @@ log: {"by", "source", "action": "add"|"edit"|"delete"|"restore", "tab", "row", "
 delete). changes.json keeps the last 2000.
 
 Statuses: pending -> confirmed | corrected | rejected -> done. Files live in stateDir from
-config.json: {workspace}/wechat-state, where {workspace} = $TLG_WORKSPACE if set, else
+config.json: {workspace}/prealert-state, where {workspace} = $TLG_WORKSPACE if set, else
 config "workspace" (~/workspace/tlg-claude). Writes are atomic.
 """
 import json
@@ -44,16 +42,18 @@ OPEN = {'pending', 'confirmed', 'corrected'}
 REMIND_AFTER = 24 * 3600
 KEEP_SEEN = 5000
 KEEP_CHANGES = 2000
-MSG_LIMIT, MSG_WINDOW = 7, 300  # about 7 messages per recipient per 5 minutes
 
 
-def state_dir():
-    """stateDir from config.json; {workspace} = $TLG_WORKSPACE if set, else config "workspace"."""
+def configured(key, default):
+    """A path from config.json; {workspace} = $TLG_WORKSPACE if set, else config "workspace"."""
     with open(os.path.join(HERE, '..', 'config.json'), encoding='utf-8') as f:
         cfg = json.load(f)
     workspace = os.environ.get('TLG_WORKSPACE') or cfg.get('workspace', '~/workspace/tlg-claude')
-    d = cfg.get('stateDir', '{workspace}/wechat-state').replace('{workspace}', workspace)
-    return os.path.expanduser(d)
+    return os.path.expanduser(cfg.get(key, default).replace('{workspace}', workspace))
+
+
+def state_dir():
+    return configured('stateDir', '{workspace}/prealert-state')
 
 
 def path(name):
@@ -107,14 +107,11 @@ def main(argv):
 
     if cmd == 'init':
         for name, default in [('pending.json', {'next_id': 1, 'items': []}),
-                              ('seen.json', {'ids': []}),
-                              ('recipients.json', [])]:
+                              ('seen.json', {'ids': []})]:
             if not os.path.exists(path(name)):
                 save(name, default)
-        out({'stateDir': state_dir()})
-
-    elif cmd == 'recipients':
-        out(load('recipients.json', []))
+        messaging = configured('messaging', '{workspace}/messaging.md')
+        out({'stateDir': state_dir(), 'messaging': messaging, 'messaging_exists': os.path.exists(messaging)})
 
     elif cmd == 'unseen':
         seen = set(load('seen.json', {'ids': []})['ids'])
@@ -155,7 +152,7 @@ def main(argv):
             it = {'id': state['next_id'], 'kind': kind_of(new), 'mawb': new['mawb'],
                   'content': new['content'],
                   'row': new.get('row'), 'fields': new.get('fields', []),
-                  'sent_to': [], 'status': 'pending', 'confirmed_by': None, 'value': None,
+                  'status': 'pending', 'confirmed_by': None, 'value': None,
                   'created_at': now_iso(), 'last_sent': None, 'updated': False}
             state['next_id'] += 1
             state['items'].append(it)
@@ -181,13 +178,11 @@ def main(argv):
 
     elif cmd == 'sent':
         state = items()
-        recipients = [r['name'] for r in load('recipients.json', [])]
         for a in args:
             if a.startswith('--'):
                 continue
             it = find(state, int(a))
             it['last_sent'] = int(time.time())
-            it['sent_to'] = recipients
             it['updated'] = False
             if '--reminder' in args:
                 it['reminders'] = it.get('reminders', 0) + 1
@@ -216,18 +211,6 @@ def main(argv):
             out(hit[0])
         else:
             out(data['changes'][-20:])
-
-    elif cmd in ('budget', 'msg'):
-        if not args:
-            sys.exit(__doc__)
-        data = load('sends.json', {})
-        cutoff = time.time() - MSG_WINDOW
-        times = [t for t in data.get(args[0], []) if t > cutoff]
-        if cmd == 'msg':
-            times += [int(time.time())] * (int(args[1]) if len(args) > 1 else 1)
-            data[args[0]] = times
-            save('sends.json', data)
-        out({'name': args[0], 'sent_last_5min': len(times), 'left': max(0, MSG_LIMIT - len(times))})
 
     else:
         sys.exit(__doc__)

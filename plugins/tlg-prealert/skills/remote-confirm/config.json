@@ -1,0 +1,5 @@
+{
+  "workspace": "~/workspace/tlg-claude",
+  "stateDir": "{workspace}/prealert-state",
+  "messaging": "{workspace}/messaging.md"
+}
