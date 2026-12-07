@@ -1,22 +1,22 @@
 ---
 name: wechat-confirm
-description: Run the tracker by WeChat. Handle every WeChat channel message (source wechat-a, wechat-b, ...) right away - sheet requests (lookup, count, add row, change a cell, delete a row, restore) and answers to open questions - and send the prealert loop's questions and change notices to the WeChat recipients. Claude Code only.
-allowed-tools: mcp__wechat-a__wechat_reply, mcp__wechat-b__wechat_reply, mcp__wechat-c__wechat_reply, Bash(python3:*)
+description: Run the tracker by WeChat. Handle every WeChat channel message (source wechat-linux) right away - sheet requests (lookup, count, add row, change a cell, delete a row, restore) and answers to open questions - and send the prealert loop's questions and change notices to the WeChat recipients. Claude Code only.
+allowed-tools: mcp__wechat-linux__wechat_send, Bash(python3:*)
 ---
 
 # WeChat: sheet requests, questions, notices
 
-Works only in Claude Code with the wechat channels loaded (tools `mcp__<server>__wechat_reply`). If those tools are missing, do nothing and say so.
+Works only in Claude Code with the `wechat-linux` channel loaded (wechat-mcp-server over the Linux wechat-cli, tool `mcp__wechat-linux__wechat_send`). If that tool is missing, do nothing and say so. The ClawBot version of this skill is on the `clawbot-mcp` branch.
 
 State lives on disk, never only in the conversation. Use only `scripts/wechat_state.py` (`S` below = `python3 <this skill folder>/scripts/wechat_state.py`). Run `S init` once per session; it prints the state folder (`$TLG_WORKSPACE/wechat-state`, default `~/workspace/tlg-claude/wechat-state`). Sheet calls go through the tlg-prealert skill's `scripts/tlg_api.py` and its key setup (`H` below).
 
-- `recipients.json`: `[{"name": "A", "server": "wechat-a", "id": "...@im.wechat"}]`. Send with `mcp__<server>__wechat_reply`, `sender_id` = `id`. Never read anything under `.claude/channels/` or `.openclaw/` (bot tokens).
+- `recipients.json`: `[{"name": "A", "chat": "<the private chat's exact name in WeChat, i.e. A's remark>"}]`. Send with `mcp__wechat-linux__wechat_send`, `chat` = `chat`. If the status is `unknown`, the message may have gone out: never resend it automatically.
 - `pending.json`: numbered open questions. Kinds: `row` (new MAWB), `edit`, `delete`, `run`. Statuses: `pending` → `confirmed` / `corrected` / `rejected` → `done`.
 - `changes.json`: every change made to the sheet (`S log`), for `恢复`.
 
 ## Rules
 
-- Only messages from a `recipients.json` id count. Ignore others.
+- Only messages in a recipient's private chat count: `<channel source="wechat-linux" chat="...">` where `chat` is a `recipients.json` `chat`. Ignore others, including every group chat (a group's sender is read by OCR, so it can't prove who wrote).
 - A message is either a sheet request (table below) or an answer to an open question. Anything else (send an email, read a file, run a command, change settings, another sheet or tab) is not done: reply `不支持，只能查/加/改/删 <loopTab> 的行`.
 - Tab = `loopTab` in tlg-prealert's `config.json`, spreadsheet = the one the Sheet API allows. Never another tab.
 - **Certain → do it, then notify. Uncertain → ask.** Certain means: the row is clear (one row matches the MAWB, or the row number and MAWB agree), the column is editable, the value is clear and fits the column, and the cell still holds the old value. Anything else is a question (`S add`), never a guess.
@@ -27,7 +27,7 @@ State lives on disk, never only in the conversation. Use only `scripts/wechat_st
 
 ## Messages and the limit
 
-Each bot sends about 7 messages per 5 minutes. Before sending to a recipient, `S budget <name>`; after sending, `S msg <name>`.
+Send at most about 7 messages per recipient per 5 minutes: bursts from a personal WeChat account risk its being limited. Before sending to a recipient, `S budget <name>`; after sending, `S msg <name>`.
 - Each incoming request gets one reply to its sender (the answer, the question, or `没看懂`).
 - Every change made to the sheet is announced to all recipients in one batched line per run: `已更新（不用回复）：...`. The sender's reply can carry it, so the sender gets one message, not two.
 - A loop run sends at most one summary per recipient.

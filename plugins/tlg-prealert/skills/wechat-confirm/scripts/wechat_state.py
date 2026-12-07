@@ -14,7 +14,7 @@ Usage:
   python3 wechat_state.py due                       # pending items last sent 24h+ ago
   python3 wechat_state.py log '<json>'              # record a sheet change, print its change id
   python3 wechat_state.py changes [ID]              # last 20 changes, or one
-  python3 wechat_state.py budget NAME               # messages NAME's bot may still send now
+  python3 wechat_state.py budget NAME               # messages that may still be sent to NAME now
   python3 wechat_state.py msg NAME [N]              # record N (default 1) messages sent to NAME
 
 add: each item is {"kind", "mawb", "content", "row", "fields"}. kind: "row" (new MAWB, the
@@ -44,7 +44,7 @@ OPEN = {'pending', 'confirmed', 'corrected'}
 REMIND_AFTER = 24 * 3600
 KEEP_SEEN = 5000
 KEEP_CHANGES = 2000
-MSG_LIMIT, MSG_WINDOW = 7, 300  # about 7 messages per bot per 5 minutes
+MSG_LIMIT, MSG_WINDOW = 7, 300  # about 7 messages per recipient per 5 minutes
 
 
 def state_dir():
