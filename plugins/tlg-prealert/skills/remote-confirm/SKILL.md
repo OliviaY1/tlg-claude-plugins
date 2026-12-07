@@ -12,6 +12,7 @@ State lives on disk, never only in the conversation. Use only `scripts/state.py`
 
 - `pending.json`: numbered open questions. Kinds: `row` (new MAWB), `edit`, `delete`, `run`. Statuses: `pending` → `confirmed` / `corrected` / `rejected` → `done`.
 - `changes.json`: every change made to the sheet (`S log`), for `恢复`.
+- `rules.json`: standing rules people gave (`S rule add`), such as `以后 HZC 的件数都按主单`. They outlast the conversation, so a rule is never kept only in memory.
 
 ## Rules
 
@@ -44,6 +45,8 @@ Handle it now. Don't wait for the next loop round.
 | Change | `357行 件数 140`, `695-60488912 件数 140`, `695-60488912 ETA 11/06 08:20` | Find the row (`readRows` match MAWB). Then `updateCells` with `old` = the value just read. ETA / notes → `appendLine` on `Cargo notes`, e.g. `11/06 ETA 08:20`. |
 | Delete | `删 358行`, `删重复的 695-60488912` | Read the row(s). One clear row → `deleteRows` `[{"row", "MAWB"}]`. Duplicates of one MAWB: all 7 must-have values equal → delete the higher row number; else ask which. |
 | Restore | `恢复 12` | `S changes 12`. A delete → `appendRows` its `values` (only the 7 must-have fields; row number changes). An edit → `updateCells` back to `old` (Cargo notes: tell them to remove the line by hand). |
+| Standing rule | `以后 HZC 的件数都按主单`, `这周 CNUSA 的都先不录` | Something to apply from now on, not one change. `S rule add '<the rule, as said>' --by <name>`; reply `已记下规则 <id>：<rule>`. A rule never widens what may be done (columns, tabs, never guess, ask when unsure); one that would → reply `这条做不到：<why>`. If it also asks for a change now, do that too as a request. |
+| Rules | `规则`, `删规则 2` | `S rules` → reply the list (`没有规则`). `S rule rm 2` → `已删除规则 2`. |
 | Answer | `3 确认`, `3 不要`, `3 件数 141` | See Answers. |
 
 Several requests in one message are fine; handle them in order and reply once.

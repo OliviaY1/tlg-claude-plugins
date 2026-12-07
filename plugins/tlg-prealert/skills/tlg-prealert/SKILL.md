@@ -133,7 +133,7 @@ Two ways to ask:
 - **Remote** (argument `远程`): never stop to ask in the conversation. ❓ shipments and questions about the run go out through the remote-confirm skill, the way the workspace's messaging guide says; while one waits for a reply, skip that part and finish the rest. If the guide or its tools are missing, stop and say so; don't fall back to Terminal.
 
 Steps:
-1. Tab = `loopTab` in `config.json`. Don't ask.
+1. Tab = `loopTab` in `config.json`. Don't ask. `S rules`: apply every standing rule this round, within the rules of this skill; a rule that conflicts with an email is a ❓. A standing rule the user gives in the conversation is kept the same way: `S rule add '<rule>' --by user`.
 2. Remote: run the remote-confirm Execute step for `confirmed` / `corrected` items not done yet, including run items (below). Remote requests themselves are handled when they arrive, not here.
 3. Window: `S last-run` gives `hours` since the last run (rounded up, plus 1). Search `newer_than:<hours>h` as in `reference/gmail-search.md`, then keep the message ids `S unseen` returns. These messages are the window. None → stop: no report, no message. No last run yet → First run (below).
 4. Steps 1-6 as One-shot, on those messages: certain rows and Step 4 actions are written now. Terminal: ask ❓ in the conversation. Remote: hand ❓ items, the changes made and ⚠️ notices to the remote-confirm Send step; a ❓ item is written only after a reply.

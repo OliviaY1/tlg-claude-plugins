@@ -14,6 +14,9 @@ Usage:
   python3 state.py due                       # pending items last sent 24h+ ago
   python3 state.py log '<json>'              # record a sheet change, print its change id
   python3 state.py changes [ID]              # last 20 changes, or one
+  python3 state.py rule add '<text>' --by NAME  # keep a standing rule, print its id
+  python3 state.py rules                     # the standing rules
+  python3 state.py rule rm ID                # drop a standing rule
 
 add: each item is {"kind", "mawb", "content", "row", "fields"}. kind: "row" (new MAWB, the
 default), "edit" (change cells), "delete" (delete a row), "run" (mawb starts with "run:").
@@ -211,6 +214,27 @@ def main(argv):
             out(hit[0])
         else:
             out(data['changes'][-20:])
+
+    elif cmd == 'rules':
+        out(load('rules.json', {'next_id': 1, 'rules': []})['rules'])
+
+    elif cmd == 'rule' and args[:1] == ['add'] and len(args) > 1:
+        data = load('rules.json', {'next_id': 1, 'rules': []})
+        rule = {'id': data['next_id'], 'text': args[1], 'at': now_iso(),
+                'by': args[args.index('--by') + 1] if '--by' in args else None}
+        data['next_id'] += 1
+        data['rules'].append(rule)
+        save('rules.json', data)
+        out(rule)
+
+    elif cmd == 'rule' and args[:1] == ['rm'] and len(args) > 1:
+        data = load('rules.json', {'next_id': 1, 'rules': []})
+        kept = [r for r in data['rules'] if r['id'] != int(args[1])]
+        if len(kept) == len(data['rules']):
+            sys.exit('no rule %s' % args[1])
+        data['rules'] = kept
+        save('rules.json', data)
+        out({'ok': True})
 
     else:
         sys.exit(__doc__)
