@@ -1,6 +1,6 @@
 # Gmail search (search_threads)
 
-Every mode searches Gmail this way. **No false negatives:** every message in the window is looked at, and every count in the report is exact. Never write 大约, 约, 超过 or another estimate. If something could not be checked, say exactly what (⚠️), never round it off.
+**No false negatives:** every message in the window is looked at, and every count in the report is exact. Never write 大约, 约, 超过 or another estimate. If something could not be checked, say exactly what (⚠️), never round it off.
 
 Every mode searches Gmail this way. The claude.ai Gmail connector has two limits (checked 2026-10-31):
 
