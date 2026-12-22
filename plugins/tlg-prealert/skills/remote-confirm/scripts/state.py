@@ -20,11 +20,11 @@ Usage:
 
 add: each item is {"kind", "mawb", "content", "row", "fields"}. kind: "row" (new MAWB, the
 default), "edit" (change cells), "delete" (delete a row), "run" (mawb starts with "run:").
-"row" = the proposal (row: the 7 must-have values; edit: the updateCells updates; delete: the
+"row" = the proposal (row: the row values; edit: the updateCells updates; delete: the
 deleteRows row), "fields" = the uncertain field names. An open item of the same kind for the same
 MAWB is updated in place (status stays, "updated": true) instead of getting a new id.
 
-log: {"by", "source", "action": "add"|"edit"|"delete"|"restore", "tab", "row", "mawb",
+log: {"by", "source", "action": "add"|"edit"|"color"|"delete"|"restore", "tab", "row", "mawb",
 "changes": [{"column", "old", "value"}], "values": {...}} ("values" = the whole row, for add and
 delete). changes.json keeps the last 2000.
 

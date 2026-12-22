@@ -1,6 +1,6 @@
 ---
 name: tlg-prealert
-description: Read air pre-alert emails (RALERT / PRE-ALERT / 预报) in the air@ Gmail and check or enter them in the TLG ORD Shipment Tracker. Check mode is read-only ("check prealert emails only", "只查预报邮件", "只查最近 7 天的预报邮件"). Entry mode adds rows and fixes existing ones ("把预报录到 2026. JUN 大贸 空运", "录入预报", "one-shot", "一次性跑完"). Also single sheet requests ("查 695-60488912", "357行 件数 140", "删 358行").
+description: Read air pre-alert emails (RALERT / PRE-ALERT / 预报) in the air@ Gmail and check or enter them in the TLG ORD Shipment Tracker. Check mode is read-only ("check prealert emails only", "只查预报邮件", "只查最近 7 天的预报邮件"). Entry mode adds rows and fixes existing ones ("把预报录到 2026. JUN 大贸 空运", "录入预报", "one-shot", "一次性跑完"). Also single sheet requests ("查 695-60488912", "357行 件数 140", "删 358行", "哪些出库了").
 allowed-tools: mcp__Gmail__search_threads, mcp__Gmail__get_thread, mcp__Gmail__get_message, mcp__Google_Drive__search_files, mcp__Google_Drive__download_file_content, mcp__Google_Drive__read_file_content, mcp__Google_Drive__get_file_metadata, mcp__claude_ai_Gmail__search_threads, mcp__claude_ai_Gmail__get_thread, mcp__claude_ai_Gmail__get_message, mcp__claude_ai_Google_Drive__search_files, mcp__claude_ai_Google_Drive__download_file_content, mcp__claude_ai_Google_Drive__read_file_content, mcp__claude_ai_Google_Drive__get_file_metadata, Bash(python3:*), Bash(pip install:*), Bash(pip3 install:*), Bash(pdftotext:*)
 ---
 
@@ -19,7 +19,7 @@ All replies to the user are in Simplified Chinese. Keep MAWB numbers, sheet head
 | One-shot | "one-shot", "一次性", "一次性跑完" | Same as Entry, without stopping for approval. Only uncertain items are asked. |
 | Loop | `/tlg-prealert:prealert-loop` (add `远程` for Remote mode) | One round of One-shot on emails not processed yet. See Loop mode. |
 
-| Sheet request | "查 695-60488912", "HZC 有几票", "357行 件数 140", "删 358行", "加一行 ..." | One request on the tab, no email reading. Same rules as remote-confirm Requests (`../remote-confirm/SKILL.md`), answered in the conversation. |
+| Sheet request | "查 695-60488912", "HZC 有几票", "357行 件数 140", "删 358行", "加一行 ...", "哪些还没出库" | One request on the tab, no email reading. Same rules as remote-confirm Requests (`../remote-confirm/SKILL.md`), answered in the conversation. |
 
 If the request is ambiguous, use Check mode.
 
@@ -41,8 +41,9 @@ If the request is ambiguous, use Check mode.
 - Days: what the user said ("最近 7 天" → 7), else `defaultDays`.
 - Window for the opening sentence: `python3 -c "from zoneinfo import ZoneInfo; from datetime import datetime,timedelta; n=datetime.now(ZoneInfo('America/Chicago')); print((n-timedelta(days=N)).strftime('%m/%d %H:%M'), n.strftime('%m/%d %H:%M'))"` (N = days; `pip install tzdata` if the zone is missing).
 - Mailbox: the `authuser` in any Gmail `viewUrl`. If it is not `mailbox` in `config.json`, tell the user and ask before going on (the Attachment API reads `mailbox`, so message ids would not match).
-- Gmail `search_threads` for the window, following `reference/gmail-search.md` (time slices; the connector does not page, and `after:<seconds>` returns nothing). Keep a thread when the subject contains RALERT, PRE-ALERT, PREALERT or 预报, or the body has a MAWB (`\d{3}-?\d{8}`). Ignore everything else (system notices, security alerts, Drive shares).
-- One shipment = one MAWB. An email with two MAWBs is two shipments. Copies of the same email (forwarded twice, same body) count once.
+- Gmail `search_threads` for the window, following `reference/gmail-search.md` (time slices; the connector does not page, and `after:<seconds>` returns nothing). Keep a thread when the subject contains RALERT, PRE-ALERT, PREALERT, 预报, 空运 (MTB) or 工作清单, or the body has a MAWB (`\d{3}-?\d{8}`). Ignore everything else (system notices, security alerts, Drive shares).
+- A thread with new messages in the window: `get_thread` and read **every** message in the window, not only the last one the search preview shows.
+- One shipment = one MAWB. An email with two MAWBs is two shipments. Copies of the same email (forwarded twice, same body) count once. CNUSA's second T-Link pre-alert (`CNUSA-艾递爱-PRE-ALERT-…`) is the same shipment (`reference/columns.md`).
 
 ## Step 2: follow-ups
 
@@ -66,12 +67,14 @@ For a MAWB already in the sheet, check the messages inside the window. A follow-
 | What the email says | Action | Certain when |
 |---|---|---|
 | New pieces, weight or destination (SHORT, 短件, 多件, 更新, 重量 ...) | edit `PCs` / `实重Weight (KG)` / `Location` | one final value is stated, e.g. `提单总件数更新为：208件`, or `SHORT 4件` with the row's PCs known |
-| New ETA or flight | `appendLine` on `Cargo notes`: `MM/DD ETA HH:MM <short note>` (e.g. `11/08 ETA 20:45 partB137`). Never overwrite. | the new date is clear (earliest rule applies) |
+| The AWB arrives for a row entered without weight | fill `实重Weight (KG)` and `计费重` (`old` = `""`) | the AWB states them |
+| New chargeable weight, work list or BUP / 整板 | edit `计费重` / `last mile` / `PMC` (`reference/columns.md`) | one final value |
+| New ETA, flight, AN, LFD, ISC, pickup, release ... | nothing is written to the sheet. New ETA → ⚠️ line in the report. | – |
 | MAWB replaced | edit `MAWB` | the new MAWB is stated and not in the tab |
-| Whole shipment cancelled | delete the row | never certain: always ask |
-| `lookup` found the MAWB in 2+ rows | delete the later row (higher number) | all 7 must-have values of the rows are equal; else ask which |
+| Whole shipment cancelled | propose deleting the row | never direct: approval first (Deleting rows) |
+| `lookup` found the MAWB in 2+ rows | propose deleting the later row (higher number) | never direct: approval first. If the required values differ, ask which row. |
 
-Certain → an action (made in Entry / One-shot / Loop, listed in Check). Not certain (no clear final value, sources disagree, a keyword without a number, `PART B` when it's unclear whether to add or replace) → ❓. A change to any other column, or to `客人(client)` / `Data`, is never an action: ⚠️ notice only.
+Certain → an action (made in Entry / One-shot / Loop, listed in Check). Not certain (no clear final value, sources disagree, a keyword without a number, `PART B` when it's unclear whether to add or replace) → ❓. A change to any other column, or to `客人(client)` / `Data` / `Cargo notes`, is never an action: ⚠️ notice only.
 
 Read the row first (`readRows` `match: {"MAWB": ...}`) so the edit carries the `old` value. Quote the keyword sentence and the email (sender + date) for every action and question.
 
@@ -82,9 +85,10 @@ For a MAWB not in the sheet, a keyword or change is not an action: put the keywo
 Subjects and bodies are sometimes wrong, so check every original pre-alert email (first email of a MAWB) in the window, in every mode:
 - `saveAttachments` for each of these messages that has attachments. Don't save follow-up attachments; only when a follow-up leaves a must-have value unclear, look at its attachment file names, and save and read them if the names don't settle it. Files land in the shared folder; `already there` is fine.
 - Read them with Drive `read_file_content` (file id from the response). If it returns empty (new files take a minute to index), wait and retry once, or `download_file_content` and parse locally (`pdftotext`; `pip install openpyxl` for xlsx). File names count too, e.g. `更新--297-29870-208件.pdf`.
-- Compare the must-have values (PCs, weight, ETA, MAWB, destination) in the subject, body and attachments.
-- If they disagree (e.g. subject 222PCS, AWB 208), say so and let the user decide (❓). Don't pick one yourself.
-- Exception, ETA: when the dates in one pre-alert differ (subject, body, attachments, flight times), use the earliest. Don't ask. E.g. the email says ETA 10/05 and the AWB flight departs 10/06: use 10/05. For a MAWB already in the sheet, a disagreement inside the window is a ❓ (Step 4).
+- Compare the required values (PCs, weight, ETA, MAWB, destination) in the subject, body and attachments. Also read the chargeable weight, the work list (last mile) and BUP / 整板 (PMC).
+- PCs or weight disagree (e.g. subject 222PCS, AWB 208): the AWB (提单) wins. Say so in the report; don't ask.
+- Any other disagreement: say so and let the user decide (❓). Don't pick one yourself.
+- ETA is the arrival date, never the AWB flight (departure) date. Several arrival dates in one pre-alert: use the earliest. Don't ask. For a MAWB already in the sheet, a new ETA is only a ⚠️ line (Step 4).
 - If they agree, use the value and name the file it came from when it matters.
 
 ## Opening sentence
@@ -108,21 +112,34 @@ Report with `reference/report-zh.md` (check sections only). End with the entry c
 3. **Entry**: show the candidate list and the actions (report format) and wait for the user to confirm. **One-shot**: don't wait.
 4. For each confirmed shipment:
    - Save and read the attachments of messages Step 5 did not cover (e.g. an original before the window), the same way.
-   - Build the row with `reference/columns.md`: only the 7 must-have fields. Don't guess. A 计费重 value you find goes in the report, never in the row. Never fill or ask about last mile.
-5. **Must-have check.** Every new row needs all of: `Data`, `MAWB`, `客人(client)`, `Location`, `实重Weight (KG)`, `Cargo notes` (with the ETA), `PCs` (other tabs: the matching headers in `reference/columns.md`). If any is missing or you are not sure of it, ask the user before writing that row (❓ in the report: MAWB, field, values found, which email). Not sure means: sources disagree, a follow-up changed it without a clear final value, a keyword (SHORT, PART B, 短件, 多件, 拦截 ...) leaves the count or weight unclear, or the client name is not certain. Step 5 has already checked the attachments. Ask in both Entry and One-shot mode.
-6. `getHeaders` for the tab. Map each field to the tab's actual header text (headers differ between tabs). Send all rows that passed the must-have check in one `appendRows` call. Rows waiting on ❓ answers go in a second `appendRows` call after the user answers.
-7. Step 4 actions: one `updateCells` call for all edits; `deleteRows` one row per call, bottom row first. A result `skipped` with `current` means the cell changed since it was read: don't retry, ask (❓ with the current value). Run deletes after the appends and edits, since they shift the rows below.
+   - Build the row with `reference/columns.md`: the required fields, plus `计费重`, `处理仓库`, `last mile` and `PMC` when the source has them. Don't guess.
+5. **Must-have check.** Every new row needs all of: `Data`, `MAWB`, `客人(client)`, `Location`, `实重Weight (KG)`, `Cargo notes` (with the ETA), `PCs` (other tabs: the matching headers in `reference/columns.md`), except the cases in columns.md "Write now, fill later" (AWB not here yet; MTB work list only). If any is missing or you are not sure of it, ask the user before writing that row (❓ in the report: MAWB, field, values found, which email). Not sure means: sources disagree (other than PCs / weight vs the AWB), a follow-up changed it without a clear final value, a keyword (SHORT, PART B, 短件, 多件, 拦截 ...) leaves the count or weight unclear, or the client name is not certain. Step 5 has already checked the attachments. Ask in both Entry and One-shot mode.
+6. `getHeaders` for the tab. Map each field to the tab's actual header text (headers differ between tabs). Send all rows that passed the must-have check in one `appendRows` call, in the order of the pre-alert emails' received time. Rows waiting on ❓ answers go in a second `appendRows` call after the user answers.
+7. Step 4 actions: one `updateCells` call for all edits. A result `skipped` with `current` means the cell changed since it was read: don't retry, ask (❓ with the current value). Proposed deletes are never run here: they go out for approval (Deleting rows).
 8. Loop Remote mode: `S log` every write (see remote-confirm).
-9. Report: added rows (row number), changed and deleted rows (old → new), ❓ questions, other values found but not written, skipped (reason), ⚠️.
+9. Report: added rows (row number), changed rows (old → new), deletes waiting for approval, ❓ questions, skipped (reason), ⚠️.
+
+## Deleting rows
+
+A row is deleted only after someone approves that exact delete, every time, whoever asked and however clear it is (duplicates and cancellations too).
+- Remote: the delete goes out as a `delete` question where the messaging guide sends questions (the group). It runs only after a `确认` reply that the guide accepts. A request like `删 358行` is not its own approval.
+- Conversation (Terminal or the web app): show the row and wait for the user's `确认` in the conversation.
+- Then `deleteRows`, one row per call, with its MAWB, bottom row first, after any appends and edits (deletes shift the rows below).
+
+## Colors
+
+`readRows` with `colors: true` returns each cell's background and text color (`reference/api.md`).
+- **出库 (shipped out)** = green text in `last mile 尾程运输 方式`. Questions like `哪些出库了`, `CNUSA 哪些还没出库`, `695-60488912 出库了吗` are answered from that color only (`reference/columns.md`, Colors).
+- Change a color (`setColors`) only when a person asks for it (e.g. `357行 last mile 标绿`), with the old color just read. Never on your own, never from an email. For 出库, use the green that other 出库 cells in the tab use.
 
 ## Hard rules
 
-- Never call `deleteAttachments`. The helper refuses it. `deleteRows`: one row per call, with its MAWB.
-- Existing rows: change only `PCs`, `实重Weight (KG)`, `Location`, `MAWB` (with `old`) and add lines to `Cargo notes`, and only when certain (Step 4). Never another column, never to empty.
-- New rows: only the 7 must-have fields. Never write a row with one of them empty or guessed. `Cargo notes` (ETA) is never skipped.
-- Write only to a spreadsheet the Sheet API allows; never to the original tracker.
+- Never call `deleteAttachments`. The helper refuses it. `deleteRows`: only after approval (Deleting rows), one row per call, with its MAWB.
+- Existing rows: change only `PCs`, `实重Weight (KG)`, `Location`, `MAWB`, `计费重`, `last mile`, `PMC` (with `old`), and only when certain (Step 4). `Cargo notes` only gets a line when a person asks. Never another column, never to empty.
+- New rows: only the columns in `reference/columns.md`. Never write a row with a required field empty or guessed, except "Write now, fill later".
+- Write only to the spreadsheet the Sheet API allows.
 - Check mode never writes, edits or deletes, even if asked mid-run; tell the user to run Entry mode. It does save attachments (Step 5).
-- Never fill or ask about last mile.
+- `last mile`: fill it from the work list; never ask about it.
 
 ## Loop mode
 

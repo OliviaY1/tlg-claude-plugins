@@ -1,6 +1,6 @@
 {
   "name": "tlg-prealert",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Pre-alert emails (air@) -> TLG ORD Shipment Tracker rows. Check-only or entry mode; remote sheet requests and confirmations (Claude Code).",
   "author": {
     "name": "Transleadgroup"

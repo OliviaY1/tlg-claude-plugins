@@ -21,7 +21,7 @@ READ = {
     'attachments': {'listAttachments'},
 }
 WRITE = {
-    'sheet': {'appendRows', 'updateCells', 'deleteRows'},
+    'sheet': {'appendRows', 'updateCells', 'deleteRows', 'setColors'},
     'attachments': {'saveAttachments'},
 }
 
