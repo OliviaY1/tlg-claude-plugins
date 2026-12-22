@@ -41,7 +41,7 @@ If the request is ambiguous, use Check mode.
 - Days: what the user said ("最近 7 天" → 7), else `defaultDays`.
 - Window for the opening sentence: `python3 -c "from zoneinfo import ZoneInfo; from datetime import datetime,timedelta; n=datetime.now(ZoneInfo('America/Chicago')); print((n-timedelta(days=N)).strftime('%m/%d %H:%M'), n.strftime('%m/%d %H:%M'))"` (N = days; `pip install tzdata` if the zone is missing).
 - Mailbox: the `authuser` in any Gmail `viewUrl`. If it is not `mailbox` in `config.json`, tell the user and ask before going on (the Attachment API reads `mailbox`, so message ids would not match).
-- Gmail `search_threads` for the window, following `reference/gmail-search.md` (time slices; the connector does not page, and `after:<seconds>` returns nothing). Keep a thread when the subject contains RALERT, PRE-ALERT, PREALERT, 预报, 空运 (MTB) or 工作清单, or the body has a MAWB (`\d{3}-?\d{8}`). Ignore everything else (system notices, security alerts, Drive shares).
+- Gmail `search_threads` for the window, following `reference/gmail-search.md` (time slices; the connector does not page, and `after:<seconds>` returns nothing). Keep a thread when a subject has one of the pre-alert terms in `reference/gmail-search.md`, or a subject or snippet has a MAWB (`\d{3}-?\d{8}`). Ignore only threads that are clearly something else (system notices, security alerts, Drive shares, newsletters). A thread you can't place from its subject and snippet: `get_thread` and read it. When unsure, keep it.
 - A thread with new messages in the window: `get_thread` and read **every** message in the window, not only the last one the search preview shows.
 - One shipment = one MAWB. An email with two MAWBs is two shipments. Copies of the same email (forwarded twice, same body) count once. CNUSA's second T-Link pre-alert (`CNUSA-艾递爱-PRE-ALERT-…`) is the same shipment (`reference/columns.md`).
 
@@ -93,7 +93,7 @@ Subjects and bodies are sometimes wrong, so check every original pre-alert email
 
 ## Opening sentence
 
-Every report starts with one sentence saying what was checked (template in `reference/report-zh.md`). Counts are messages received in the window; skip messages `mailbox` sent itself (label `SENT`).
+Every report starts with one sentence saying what was checked (template in `reference/report-zh.md`). Counts are messages received in the window; skip messages `mailbox` sent itself (label `SENT`). All counts are exact (`reference/gmail-search.md`): never 大约 / 约 / 超过.
 - 一共: all messages in the window (see `reference/gmail-search.md` for threads with more than 5 messages).
 - 预报相关: messages that belong to a kept MAWB.
 - 原始邮件: the first email of a MAWB, when it falls in the window. Follow-up: every other 预报相关 message.
