@@ -3,7 +3,7 @@
   "attachmentsKeyFile": "gmail_attachments_api_key (do not share)",
   "sheetKeyFile": "sheet_api_key (do not share)",
   "mailbox": "air@transleadgroup.com",
-  "spreadsheetName": "[claude testing] Copy of TLG ORD Shipment Tracker",
+  "spreadsheetName": "TLG ORD Shipment Tracker",
   "defaultDays": 3,
   "timezone": "America/Chicago",
   "loopTab": "2026. JUN 大贸 空运"

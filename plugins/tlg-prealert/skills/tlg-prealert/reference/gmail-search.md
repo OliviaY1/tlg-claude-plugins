@@ -17,6 +17,11 @@ Window = the last `H` hours (`N` days = `24N` hours).
 Hours since a time `t` (epoch seconds), rounded up plus 1 for safety:
 `python3 -c "import math,time; print(math.ceil((time.time()-t)/3600)+1)"`
 
+## Query terms
+
+- MTB pre-alerts and work lists: add `subject:空运` to subject searches (e.g. a backfill search), next to RALERT / PRE-ALERT / 预报.
+- Never exclude `transleadgroup.com` senders: pre-alerts and arrival notices are often forwarded by air@ or the ordair group.
+
 ## MAWB searches
 
 The no-date-limit MAWB search (Step 2) uses the same rule: if it returns 50 threads, split it with `older_than:` / `newer_than:` (e.g. `newer_than:30d` and `older_than:30d`) until each part is under 50.

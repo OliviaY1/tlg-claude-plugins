@@ -16,6 +16,10 @@
  *   {"key", "action": "readRows",    "spreadsheet", "tab", "row": 357}
  *   {"key", "action": "readRows",    "spreadsheet", "tab", "lastN": 3000, "columns": ["MAWB", "客人(client)"]}
  *     -> {"headers": [...], "rows": [{"row": 357, "values": {"MAWB": "...", ...}}]}
+ *   Add "colors": true to readRows to also get each cell's colors (cells with a white
+ *   background and black text are left out):
+ *     -> "rows": [{"row", "values", "colors": {"last mile 尾程运输 方式":
+ *          {"background": "#ffffff", "font": "#00b050", "fontName": "green"}}}]
  *   {"key", "action": "lookup",      "spreadsheet", "tab" or "tabs": [...], "keys": ["695-60488912", ...]}
  *     -> {"results": [{"key": "695-60488912", "found": [{"tab": "...", "row": 357}]}, {"key": "...", "found": []}]}
  *   {"key", "action": "appendRows",  "spreadsheet", "tab", "rows": [{"MAWB": "695-60488912", "PCs": 144}]}
@@ -27,9 +31,18 @@
  *                    | {"row": 357, "column": "PCs", "skipped": "...", "current": "142"}]}
  *   {"key", "action": "deleteRows",  "spreadsheet", "tab", "rows": [{"row": 385, "MAWB": "695-60488912"}]}
  *     -> {"results": [{"row": 385, "deleted": true, "values": {...}} | {"row": 385, "skipped": "..."}]}
+ *   {"key", "action": "setColors",   "spreadsheet", "tab", "updates": [
+ *       {"row": 357, "MAWB": "695-60488912", "column": "last mile 尾程运输 方式",
+ *        "font": "#00b050", "oldFont": "#000000"},
+ *       {"row": 357, "MAWB": "695-60488912", "column": "PCs", "background": "#ffff00", "oldBackground": "#ffffff"}]}
+ *     -> {"results": [{"row": 357, "column": "...", "updated": true, "background"?, "font"?}
+ *                    | {"row": 357, "column": "...", "skipped": "...", "current": {"background", "font"}}]}
  *
  * Optional on every tab action: "headerRow" (default 1) and "keyColumn" (default
  * SETTINGS.keyColumn, "MAWB"), the column that identifies a row.
+ *
+ * Colors are read from the cell's own format. A color that comes from conditional formatting
+ * is not seen (the API reads the color the cell would have without the rule).
  *
  * Columns are named by their header text (matched after trimming and collapsing spaces and
  * line breaks, ignoring case), so tabs with different column orders all work. Use a column
@@ -47,6 +60,9 @@
  *     (MAWB) still matches, and only if the cell still holds "old" (send "" for an empty cell).
  *     Columns in SETTINGS.appendOnlyColumns are never overwritten: "appendLine" adds a new line.
  *     A cell is never set to empty, and a new MAWB already in the tab is refused.
+ *   - setColors changes a cell's background and/or text color, only in a row whose key (MAWB)
+ *     still matches, and only if the cell still has the "old" color. Colors are "#rrggbb";
+ *     "none" resets (white background / black text). It never changes a value.
  *   - deleteRows deletes one row per call, only if its key (MAWB) and every other value sent
  *     with it still match that row. It returns the deleted row's values so it can be restored.
  *
@@ -66,12 +82,13 @@ const SETTINGS = {
   webAppUrl: '',
   // Spreadsheets this API may open (links or IDs). Nothing else can be read or changed.
   allowedSheets: [
-    '1jHcrcp9pi_VGmbHER3wDuPCWbuaQNLBQ7F4hE3NI-IM', // [claude testing] Copy of TLG ORD Shipment Tracker (owner air@)
+    '1cCt9NgX1_6HozkJtOn9eWO9iKcWTqvvHTsZVDGfxaZU', // TLG ORD Shipment Tracker (owner yli; air@ must be an editor)
   ],
   // Default column that identifies a row (duplicate check on add, safety check on edit/delete).
   keyColumn: 'MAWB',
   // The only columns updateCells may change (header text, any tab's spelling).
-  editableColumns: ['PCs', 'Total Box Qty', '实重Weight (KG)', 'Weight (KG)', 'Cargo notes', 'Location', 'MAWB'],
+  editableColumns: ['PCs', 'Total Box Qty', '实重Weight (KG)', 'Weight (KG)', 'Cargo notes', 'Location', 'MAWB',
+    '计费重 chargeable weight (KG)', 'last mile 尾程运输 方式', 'PMC'],
   // Of those, columns that only take a new line (appendLine), never an overwrite.
   appendOnlyColumns: ['Cargo notes'],
   // Where `setup` saves the web app link and key (folder name in My Drive, or a folder ID).
@@ -107,6 +124,7 @@ function doPost(e) {
     if (req.action === 'appendRows') return out({ ok: true, results: appendRows(tab, req) });
     if (req.action === 'updateCells') return out({ ok: true, results: updateCells(tab, req) });
     if (req.action === 'deleteRows') return out({ ok: true, results: deleteRows(tab, req) });
+    if (req.action === 'setColors') return out({ ok: true, results: setColors(tab, req) });
     return out({ ok: false, error: 'Unknown action.' });
   } catch (err) {
     return out({ ok: false, error: err.message });
@@ -127,7 +145,7 @@ function getHeaders(t) {
 }
 
 // Rows matching every field in req.match, row number req.row, or the last req.lastN filled rows (default 20).
-// req.columns limits the values returned to those headers.
+// req.columns limits the values returned to those headers. req.colors adds each cell's colors.
 function readRows(t, req) {
   const values = t.sheet.getDataRange().getDisplayValues();
   let rows = values.slice(t.headerRow).map((r, i) => ({ row: t.headerRow + 1 + i, cells: r }))
@@ -141,6 +159,7 @@ function readRows(t, req) {
     rows = rows.slice(-(req.lastN || 20));
   }
   const only = req.columns ? req.columns.map(name => t.col(name) - 1) : null;
+  const colors = req.colors && rows.length ? readColors(t, rows[0].row, rows[rows.length - 1].row, only) : null;
   return {
     headers: t.labels,
     rows: rows.map(r => {
@@ -149,9 +168,79 @@ function readRows(t, req) {
         if (only && only.indexOf(i) < 0) return;
         if (r.cells[i] !== undefined && r.cells[i] !== '') obj[l] = r.cells[i];
       });
-      return { row: r.row, values: obj };
+      const out = { row: r.row, values: obj };
+      if (colors) {
+        const c = {};
+        t.labels.forEach((l, i) => {
+          const cell = colors.get(r.row, i);
+          if (cell && (cell.background !== WHITE || cell.font !== BLACK)) c[l] = cell;
+        });
+        out.colors = c;
+      }
+      return out;
     }),
   };
+}
+
+// Colors of rows first..last, for the 0-based column indexes in `only` (all columns if null).
+function readColors(t, first, last, only) {
+  const n = last - first + 1;
+  const cols = only || t.labels.map((l, i) => i);
+  const theme = t.sheet.getParent().getSpreadsheetTheme();
+  const byCol = {};
+  cols.forEach(i => {
+    const range = t.sheet.getRange(first, i + 1, n, 1);
+    const bg = range.getBackgrounds();
+    const fg = range.getFontColorObjects();
+    byCol[i] = bg.map((r, k) => {
+      const background = hexColor(r[0]) || WHITE;
+      const font = colorObjectHex(fg[k][0], theme) || BLACK;
+      return { background: background, font: font, backgroundName: colorName(background), fontName: colorName(font) };
+    });
+  });
+  return { get: (row, i) => byCol[i] ? byCol[i][row - first] : null };
+}
+
+// Set background and/or text color of single cells. Each update is checked on its own.
+function setColors(t, req) {
+  if (!req.updates || !req.updates.length) throw new Error('Request needs "updates".');
+  const keyName = req.keyColumn || SETTINGS.keyColumn;
+  const keyCol = t.col(keyName);
+  const theme = t.sheet.getParent().getSpreadsheetTheme();
+  return req.updates.map(u => {
+    const res = { row: u.row, column: u.column };
+    const skip = (why, current) => Object.assign(res, { skipped: why }, current ? { current: current } : {});
+    try {
+      if (!u.row || u.row <= t.headerRow) return skip('needs a row number below the header');
+      if (u.row > t.sheet.getLastRow()) return skip('row ' + u.row + ' is empty');
+      if (u.background === undefined && u.font === undefined) return skip('needs "background" and/or "font"');
+      const rowKey = t.sheet.getRange(u.row, keyCol).getDisplayValue();
+      if (!u[keyName] || normalize(rowKey) !== normalize(u[keyName])) {
+        return skip(keyName + ' in row ' + u.row + ' is "' + rowKey + '", not "' + (u[keyName] || '') + '"');
+      }
+      const cell = t.sheet.getRange(u.row, t.col(u.column));
+      const current = {
+        background: hexColor(cell.getBackground()) || WHITE,
+        font: colorObjectHex(cell.getFontColorObject(), theme) || BLACK,
+      };
+      const want = {};
+      for (const part of ['background', 'font']) {
+        if (u[part] === undefined) continue;
+        const value = String(u[part]).trim().toLowerCase() === 'none' ? (part === 'background' ? WHITE : BLACK) : hexColor(u[part]);
+        if (!value) return skip(part + ' must be "#rrggbb" or "none"', current);
+        const oldKey = 'old' + part.charAt(0).toUpperCase() + part.slice(1);
+        if (u[oldKey] === undefined) return skip('needs "' + oldKey + '", the color the cell has now', current);
+        const old = String(u[oldKey]).trim().toLowerCase() === 'none' ? (part === 'background' ? WHITE : BLACK) : hexColor(u[oldKey]);
+        if (old !== current[part]) return skip(part + ' is ' + current[part] + ', not ' + u[oldKey], current);
+        want[part] = value;
+      }
+      if (want.background) cell.setBackground(want.background === WHITE ? null : want.background);
+      if (want.font) cell.setFontColor(want.font);
+      return Object.assign(res, { updated: true, old: current }, want);
+    } catch (err) {
+      return skip(err.message);
+    }
+  });
 }
 
 // Which rows of which tabs hold each key. Reads only the key column of each tab.
@@ -334,6 +423,51 @@ function columnLetter(n) {
   let s = '';
   for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
   return s;
+}
+
+const WHITE = '#ffffff';
+const BLACK = '#000000';
+
+// "#RGB", "#RRGGBB" or "#AARRGGBB" -> "#rrggbb"; anything else -> "".
+function hexColor(v) {
+  const s = String(v || '').trim().toLowerCase();
+  let m = s.match(/^#([0-9a-f]{6})$/) || s.match(/^#[0-9a-f]{2}([0-9a-f]{6})$/);
+  if (m) return '#' + m[1];
+  m = s.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
+  return m ? '#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3] : '';
+}
+
+// A Color object (RGB or theme color) -> "#rrggbb".
+function colorObjectHex(c, theme) {
+  if (!c) return '';
+  try {
+    const type = c.getColorType();
+    if (type === SpreadsheetApp.ColorType.RGB) return hexColor(c.asRgbColor().asHexString());
+    if (type === SpreadsheetApp.ColorType.THEME) {
+      return hexColor(theme.getConcreteColor(c.asThemeColor().getThemeColorType()).asRgbColor().asHexString());
+    }
+  } catch (e) { /* unsupported color type */ }
+  return '';
+}
+
+// Rough color name, so "green text" can be found without comparing exact shades.
+function colorName(hex) {
+  const m = hexColor(hex).match(/^#(..)(..)(..)$/);
+  if (!m) return '';
+  const [r, g, b] = [m[1], m[2], m[3]].map(x => parseInt(x, 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  if (max < 0.2) return 'black';
+  if (d < 0.12) return max > 0.9 ? 'white' : 'gray';
+  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  if (h < 15 || h >= 340) return 'red';
+  if (h < 40) return 'orange';
+  if (h < 70) return 'yellow';
+  if (h < 165) return 'green';
+  if (h < 200) return 'cyan';
+  if (h < 260) return 'blue';
+  if (h < 300) return 'purple';
+  return 'pink';
 }
 
 function normalize(v) {
