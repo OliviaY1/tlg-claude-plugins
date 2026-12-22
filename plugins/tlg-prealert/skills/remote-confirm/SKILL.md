@@ -23,7 +23,7 @@ State lives on disk, never only in the conversation. Use only `scripts/state.py`
 - Editable columns only: `PCs`, `实重Weight (KG)`, `Cargo notes`, `Location`, `MAWB`, `计费重 chargeable weight (KG)`, `last mile 尾程运输 方式`, `PMC` (other tabs: the matching headers in tlg-prealert `reference/columns.md`). `Cargo notes` only takes a new line (`appendLine`), never an overwrite. Never set a cell to empty. `客人(client)`, `Data` and every other column: reply `这一列不能改`.
 - Colors: any cell's background or text color may be changed when a person asks, with the old color just read (`setColors`). 出库 = green text in `last mile 尾程运输 方式` (tlg-prealert `reference/columns.md`, Colors).
 - Add a row: the columns in tlg-prealert `reference/columns.md`, as in Entry mode. A MAWB already in the tab is not added.
-- **Delete: only after approval in the group.** Every delete (a person's request, a duplicate, a cancellation) becomes a `delete` question sent where the guide sends questions, and runs only after a `确认` reply the guide accepts. The request itself is not the approval. One row per question; several rows → one question each.
+- **Delete: only after approval in the group.** Every delete (a person's request, a duplicate, a cancellation) becomes a `delete` question sent where the guide sends questions, and runs only after a `确认` reply **sent in that same chat** (the group). A `确认` for a delete from any other chat (a private chat, another group) doesn't count: reply `删行要在群里确认` and change nothing. The request itself is not the approval. One row per question; several rows → one question each.
 - Never send passwords, keys, tokens, links to key files, or raw API output. Plain text, no markdown. Short.
 
 ## Messages
@@ -109,7 +109,7 @@ An `updated` item is resent in full, marked `（有新跟进）`.
 For each `confirmed` / `corrected` item:
 - `row`: `lookup` the MAWB. Already in the tab → don't write; `done`. Else build the row from `row` with `value` applied; a must-have still missing → ask the one who replied, keep the status. `appendRows`.
 - `edit`: `updateCells` with the item's updates (`value` applied). A skip with `current` → ask again as above.
-- `delete`: only `确认` runs it (a value reply is not an approval). `deleteRows` with the item's row and MAWB. A skip (MAWB no longer in that row) → `readRows` match MAWB; ask again with the new row number.
+- `delete`: only `确认` sent in the chat where the guide sends questions runs it (a value reply, or a 确认 from another chat, is not an approval). `deleteRows` with the item's row and MAWB. A skip (MAWB no longer in that row) → `readRows` match MAWB; ask again with the new row number.
 - `run` (mawb starts with `run:`): only 确认 / 不要. `run:backfill` → tlg-prealert One-shot on its `from`–`to` range (Loop mode, First run).
 
 Then `S log` the change, `S set <id> done`, and send one batched line where the guide sends notices: `已处理：3 784-86281904 已录入第412行（件数 137，A 确认）` / `已处理：7 已删除第380行 297-29870000（B 确认）` / `已处理：5 不录入（B）`.

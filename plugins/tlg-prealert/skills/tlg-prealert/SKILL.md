@@ -122,7 +122,7 @@ Report with `reference/report-zh.md` (check sections only). End with the entry c
 ## Deleting rows
 
 A row is deleted only after someone approves that exact delete, every time, whoever asked and however clear it is (duplicates and cancellations too).
-- Remote: the delete goes out as a `delete` question where the messaging guide sends questions (the group). It runs only after a `确认` reply that the guide accepts. A request like `删 358行` is not its own approval.
+- Remote: the delete goes out as a `delete` question where the messaging guide sends questions (the group). It runs only after a `确认` reply sent in that same chat; a 确认 from a private chat or another group doesn't count. A request like `删 358行` is not its own approval.
 - Conversation (Terminal or the web app): show the row and wait for the user's `确认` in the conversation.
 - Then `deleteRows`, one row per call, with its MAWB, bottom row first, after any appends and edits (deletes shift the rows below).
 
